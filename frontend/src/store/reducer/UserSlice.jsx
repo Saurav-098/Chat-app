@@ -1,39 +1,49 @@
 import { createSlice } from "@reduxjs/toolkit";
 
-
-
 const userSlice = createSlice({
-    name: "user",
-    initialState:{
-        userData:null,
-        otherUsers:null,
-        selectedUser:null,
-        socket:null,
-        onlineUsers:null,
-        searchData:null,
+  name: "user",
+  initialState: {
+    userData: null,
+    otherUsers: null,
+    selectedUser: null,
+    socket: null,
+    onlineUsers: null,
+    searchData: null,
+    callRequest: null, // { user, callType: "video" | "audio" }
+  },
+  reducers: {
+    setUserData: (state, action) => {
+      state.userData = action.payload;
     },
-    reducers:{
-        setUserData: (state,action)=>{
-            state.userData = action.payload
-        },
-        setOtherUsers: (state,action)=>{
-            state.otherUsers=action.payload
-        },
-        setSelectedUser: (state,action)=>{
-            state.selectedUser=action.payload
-        },
-        setSocket:(state,action)=>{
-            state.socket=action.payload
-        },
-        setonlineUsers:(state,action)=>{
-            state.onlineUsers=action.payload
-        },
-        setSearchData:(state,action)=>{
-            state.searchData=action.payload
-        }
-    }
-})
+    setOtherUsers: (state, action) => {
+      state.otherUsers = action.payload;
+    },
+    setSelectedUser: (state, action) => {
+      state.selectedUser = action.payload;
+    },
+    setSocket: (state, action) => {
+      state.socket = action.payload;
+    },
+    setonlineUsers: (state, action) => {
+      state.onlineUsers = action.payload;
+    },
+    setSearchData: (state, action) => {
+      state.searchData = action.payload;
+    },
+    setCallRequest: (state, action) => {
+      state.callRequest = action.payload;
+    },
+  },
+});
 
-export const {setUserData,setOtherUsers,setSelectedUser,setSocket,setonlineUsers,setSearchData} = userSlice.actions
+export const {
+  setUserData,
+  setOtherUsers,
+  setSelectedUser,
+  setSocket,
+  setonlineUsers,
+  setSearchData,
+  setCallRequest,
+} = userSlice.actions;
 
-export default userSlice.reducer
+export default userSlice.reducer;

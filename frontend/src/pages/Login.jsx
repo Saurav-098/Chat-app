@@ -1,69 +1,75 @@
-import { useState } from 'react';
-import {Link, useNavigate} from 'react-router-dom'
-import axios from 'axios';
-import { serverUrl } from '../main';
-import { setSelectedUser, setUserData } from '../store/reducer/UserSlice';
-import { useDispatch, useSelector } from 'react-redux';
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import axios from "axios";
+import { useDispatch } from "react-redux";
+import { FaEye, FaEyeSlash } from "react-icons/fa";
+import { serverUrl } from "../main";
+import { setSelectedUser, setUserData } from "../store/reducer/UserSlice";
 
 const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [err,setErr] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  
 
-   const handleLogin= async(e)=>{
-    e.preventDefault()
-    setLoading(true)
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setErr("");
+    setLoading(true);
+
     try {
-      let result = await axios.post(`${serverUrl}/api/auth/login`,{
-        email,password
-      },{withCredentials: true})
-      dispatch(setUserData(result.data))
-      dispatch(setSelectedUser(null))
-      navigate("/")
-      setEmail("")
-      setPassword("")
-      setLoading(false)
-      setErr("")
-
+      const result = await axios.post(
+        `${serverUrl}/api/auth/login`,
+        { email: email.trim(), password },
+        { withCredentials: true }
+      );
+      dispatch(setUserData(result.data));
+      dispatch(setSelectedUser(null));
+      setEmail("");
+      setPassword("");
+      navigate("/");
     } catch (error) {
-      console.log(error)
-      setLoading(false)
-      setErr(error.response.data.message)
-      
+      console.log(error);
+      setErr(
+        error?.response?.data?.message ||
+          "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
-  }
-
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen bg-gradient-to-br from-rose-50 via-pink-50 to-slate-50 flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md bg-white rounded-[28px] border border-rose-100 shadow-[0_12px_40px_rgba(244,63,94,0.12)] overflow-hidden">
+        {/* Curved Header */}
+        <div className="bg-gradient-to-br from-rose-500 via-pink-500 to-fuchsia-500 px-6 pt-8 pb-9 rounded-b-[45px] text-center shadow-[0_8px_25px_rgba(244,63,94,0.18)]">
+          <div className="inline-flex items-center gap-2 text-white text-2xl font-bold tracking-wide">
+            <span>Private Space</span>
+            <span className="text-white/80 text-xl">♡</span>
+          </div>
 
-        {/* Heading */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-white">
+          <h1 className="text-white text-2xl sm:text-[26px] font-bold mt-4">
             Welcome Back
           </h1>
 
-          <p className="text-slate-400 mt-2 text-sm">
-            Login to continue chatting
+          <p className="text-rose-100 mt-1 text-sm">
+            Login to continue chatting 💕
           </p>
         </div>
 
-        {/* Login Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8">
-
-          <form onSubmit={handleLogin} className="space-y-5">
-
+        {/* Form Body */}
+        <div className="p-6 sm:p-8">
+          <form onSubmit={handleLogin} className="space-y-4">
             {/* Email */}
             <div>
               <label
                 htmlFor="email"
-                className="block text-sm font-medium text-slate-300 mb-2"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
               >
                 Email
               </label>
@@ -71,10 +77,11 @@ const Login = () => {
               <input
                 id="email"
                 type="email"
+                required
                 value={email}
-                onChange={(e)=>{setEmail(e.target.value)}}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="Enter your email"
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 text-white outline-none placeholder:text-slate-600 focus:border-indigo-500"
+                className="w-full bg-rose-50/60 border border-rose-100 rounded-2xl px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:bg-white focus:border-rose-300 focus:ring-2 focus:ring-rose-100 transition"
               />
             </div>
 
@@ -82,7 +89,7 @@ const Login = () => {
             <div>
               <label
                 htmlFor="password"
-                className="block text-sm font-medium text-slate-300 mb-2"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
               >
                 Password
               </label>
@@ -91,33 +98,50 @@ const Login = () => {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
+                  required
                   value={password}
-                  onChange={(e)=>{setPassword(e.target.value)}}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 pr-16 text-white outline-none placeholder:text-slate-600 focus:border-indigo-500"
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full bg-rose-50/60 border border-rose-100 rounded-2xl px-4 py-3 pr-12 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:bg-white focus:border-rose-300 focus:ring-2 focus:ring-rose-100 transition"
                 />
 
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 hover:text-white"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 p-1.5 rounded-lg transition cursor-pointer"
                 >
-                  {showPassword ? "Hide" : "Show"}
+                  {showPassword ? <FaEyeSlash /> : <FaEye />}
                 </button>
               </div>
             </div>
-            {err && <p className='text-red-500'>{err}</p>}
-            {/* Login Button */}
+
+            {/* Error */}
+            {err && (
+              <p className="bg-rose-50 border border-rose-200 text-rose-600 text-sm rounded-xl px-3.5 py-2.5">
+                {err}
+              </p>
+            )}
+
+            {/* Submit */}
             <button
               type="submit"
-              className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-lg py-3 transition"
               disabled={loading}
+              className="w-full mt-2 bg-gradient-to-r from-rose-500 via-pink-500 to-fuchsia-500 hover:opacity-95 text-white font-semibold rounded-2xl py-3 shadow-[0_6px_20px_rgba(244,63,94,0.28)] active:scale-[0.98] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
-              {loading?"Loading...":"Log in"}
+              {loading ? "Logging in..." : "Log in"}
             </button>
-
           </form>
-            <p className="text-center text-sm text-slate-400 mt-6">Need an account? <Link to="/signup">Create one</Link></p>
+
+          <p className="text-center text-sm text-slate-500 mt-6">
+            Need an account?{" "}
+            <Link
+              to="/signup"
+              className="text-rose-500 font-semibold hover:text-rose-600 hover:underline transition"
+            >
+              Create one
+            </Link>
+          </p>
         </div>
       </div>
     </div>
@@ -125,4 +149,3 @@ const Login = () => {
 };
 
 export default Login;
-

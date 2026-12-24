@@ -11,7 +11,7 @@ const getMessage = () => {
 
   useEffect(() => {
     const fetchMessages = async () => {
-      if (!selectedUser?._id) {
+      if (!selectedUser?._id || selectedUser.isFriend === false) {
         dispatch(setMessages([]));
         return;
       }
@@ -26,8 +26,7 @@ const getMessage = () => {
 
         dispatch(setMessages(result.data));
       } catch (error) {
-        // New conversation ke case mein
-        if (error.response?.status === 400) {
+        if (error.response?.status === 400 || error.response?.status === 403) {
           dispatch(setMessages([]));
           return;
         }

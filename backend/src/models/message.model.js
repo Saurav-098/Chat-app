@@ -1,29 +1,107 @@
-const mongoose = require('mongoose')
+const mongoose = require("mongoose");
 
-
-const messgeSchema = new mongoose.Schema({
-    sender:{
-        type:mongoose.Schema.Types.ObjectId,
-        ref:"user",
-        required:true
+const messgeSchema = new mongoose.Schema(
+  {
+    sender: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      required: true,
     },
     reciver: {
-        type:mongoose.Schema.Types.ObjectId,
-        ref:"user",
-        required:true
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      required: true,
     },
     message: {
-        type:String,
-        default:""
+      type: String,
+      default: "",
     },
-    image:{
-        type:String,
-        default:""
-    }
+    image: {
+      type: String,
+      default: "",
+    },
+    audio: {
+      type: String,
+      default: "",
+    },
+    audioDuration: {
+      type: Number,
+      default: 0,
+    },
+    messageType: {
+      type: String,
+      enum: ["text", "call", "audio"],
+      default: "text",
+    },
+    callInfo: {
+      callType: {
+        type: String,
+        enum: ["video", "audio"],
+      },
+      status: {
+        type: String,
+        enum: ["completed", "declined", "missed"],
+      },
+      duration: {
+        type: Number,
+        default: 0,
+      },
+    },
+    replyTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "message",
+      default: null,
+    },
+    isEdited: {
+      type: Boolean,
+      default: false,
+    },
+    editedAt: {
+      type: Date,
+      default: null,
+    },
+    // Soft-delete fields: regular users NEVER remove documents from MongoDB
+    deletedFor: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "user",
+      },
+    ],
+    isDeletedForEveryone: {
+      type: Boolean,
+      default: false,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["sent", "delivered", "seen"],
+      default: "sent",
+    },
+    // Tap-to-reveal "." + 30s auto-vanish (document remains in DB for Admin)
+    isRevealed: {
+      type: Boolean,
+      default: false,
+    },
+    revealedAt: {
+      type: Date,
+      default: null,
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { timestamps: true }
+);
 
-},{timestamps:true})
-
-
-const messageModel = mongoose.model("message",messgeSchema)
+const messageModel = mongoose.model("message", messgeSchema);
 
 module.exports = messageModel;

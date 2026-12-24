@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Private Space</string>
+    <string name="title_activity_main">Private Space</string>
+    <string name="package_name">com.privatespace.app</string>
+    <string name="custom_url_scheme">com.privatespace.app</string>
+</resources>
