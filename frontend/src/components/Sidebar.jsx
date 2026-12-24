@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import dp from "../assets/dp.png";
 import { useDispatch, useSelector } from "react-redux";
-import { serverUrl } from "../main";
+import { AUTH_TOKEN_KEY, serverUrl } from "../main";
 import axios from "axios";
 import {
   setOtherUsers,
@@ -277,6 +277,7 @@ const Sidebar = () => {
         withCredentials: true,
       });
 
+      localStorage.removeItem(AUTH_TOKEN_KEY);
       document.title = "Private Space";
       dispatch(setUserData(null));
       dispatch(setOtherUsers(null));

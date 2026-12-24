@@ -18,16 +18,23 @@ function safeUser(user) {
   };
 }
 
-function setAuthCookie(res, userId) {
+function setAuthCookie(req, res, userId) {
   const token = jwt.sign({ id: userId }, process.env.JWT_SECRET, {
     expiresIn: "7d",
   });
+  const isHttps =
+    req.secure ||
+    req.headers["x-forwarded-proto"] === "https" ||
+    process.env.NODE_ENV === "production";
+
   res.cookie("token", token, {
     httpOnly: true,
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    sameSite: process.env.NODE_ENV === "production" ? "None" : "Lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: isHttps ? "None" : "Lax",
+    secure: isHttps,
   });
+
+  return token;
 }
 
 async function registerUser(req, res) {
@@ -75,10 +82,11 @@ async function registerUser(req, res) {
       friendCode,
     });
 
-    setAuthCookie(res, user._id);
+    const token = setAuthCookie(req, res, user._id);
 
     return res.status(201).json({
       message: "User registered successfully",
+      token,
       user: safeUser(user),
     });
   } catch (error) {
@@ -113,10 +121,11 @@ async function loginUser(req, res) {
     }
 
     await ensureFriendCode(user, userModel);
-    setAuthCookie(res, user._id);
+    const token = setAuthCookie(req, res, user._id);
 
     return res.status(200).json({
       message: "User logged in successfully",
+      token,
       user: safeUser(user),
     });
   } catch (error) {
@@ -127,10 +136,15 @@ async function loginUser(req, res) {
 }
 
 async function logoutUser(req, res) {
+  const isHttps =
+    req.secure ||
+    req.headers["x-forwarded-proto"] === "https" ||
+    process.env.NODE_ENV === "production";
+
   res.clearCookie("token", {
     httpOnly: true,
-    sameSite: process.env.NODE_ENV === "production" ? "None" : "Lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: isHttps ? "None" : "Lax",
+    secure: isHttps,
   });
   return res.status(200).json({
     message: "User logged out successfully",

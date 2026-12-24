@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { useDispatch } from "react-redux";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
-import { serverUrl } from "../main";
+import { AUTH_TOKEN_KEY, serverUrl } from "../main";
 import { setSelectedUser, setUserData } from "../store/reducer/UserSlice";
 
 const Login = () => {
@@ -27,6 +27,9 @@ const Login = () => {
         { email: email.trim(), password },
         { withCredentials: true }
       );
+      if (result.data?.token) {
+        localStorage.setItem(AUTH_TOKEN_KEY, result.data.token);
+      }
       dispatch(setUserData(result.data));
       dispatch(setSelectedUser(null));
       setEmail("");
