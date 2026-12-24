@@ -7,6 +7,7 @@ const adminRoutes = require("./routes/admin.routes");
 const cors = require("cors");
 const { app, allowedOrigins } = require("./socket/socket");
 
+app.set("trust proxy", 1);
 app.use(express.json());
 app.use(cookieParser());
 app.use(

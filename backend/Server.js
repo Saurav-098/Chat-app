@@ -11,6 +11,8 @@ conectedDB();
 
 
 
-server.listen(3000,(req,res)=>{
-    console.log("Server is listening post 3000")
-})
+const PORT = process.env.PORT || 3000;
+
+server.listen(PORT, () => {
+    console.log(`Server is listening on port ${PORT}`);
+});
