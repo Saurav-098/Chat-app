@@ -73,24 +73,45 @@ jobs:
         working-directory: frontend
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Prepare Release Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD || 'PrivateSpace2026!' }}
+          KEY_ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS || 'privatespace' }}
+        run: |
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/frontend/android/app/release.keystore"
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          else
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" \
+              -alias "$KEY_ALIAS_NAME" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+              -dname "CN=Private Space, O=Private Space, C=IN"
+          fi
+
+      - name: Build Signed Release APK
         working-directory: frontend/android
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/frontend/android/app/release.keystore
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD || 'PrivateSpace2026!' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'privatespace' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD || 'PrivateSpace2026!' }}
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Publish OTA update release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp frontend/android/app/build/outputs/apk/debug/app-debug.apk frontend/Private-Space.apk
+          cp frontend/android/app/build/outputs/apk/release/app-release.apk frontend/Private-Space.apk
           gh release view ota-latest >/dev/null 2>&1 || gh release create ota-latest --title "Private Space Live Updates" --notes "Over-the-air web bundle and latest APK for Private Space."
           gh release upload ota-latest frontend/ota-manifest.json frontend/ota-bundle.zip frontend/Private-Space.apk --clobber
 
       - name: Upload Private Space APK
         uses: actions/upload-artifact@v4
         with:
-          name: Private-Space-debug-apk
-          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Private-Space-release-apk
+          path: frontend/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

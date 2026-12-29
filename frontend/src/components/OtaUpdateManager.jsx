@@ -95,8 +95,8 @@ const OtaUpdateManager = () => {
             <p className="text-xs font-bold">System Update Available</p>
             <p className="text-[11px] text-slate-300 truncate">
               {installingApk
-                ? "Downloading update inside app..."
-                : "Native app upgrade ready to install"}
+                ? "Opening update download..."
+                : "Native app upgrade ready"}
             </p>
           </div>
           <button

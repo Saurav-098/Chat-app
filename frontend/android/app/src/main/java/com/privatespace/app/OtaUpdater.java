@@ -8,7 +8,6 @@ import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
-import androidx.core.content.FileProvider;
 import com.getcapacitor.plugin.WebView;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -253,51 +252,14 @@ public final class OtaUpdater {
         if (TextUtils.isEmpty(apkUrl)) return;
         final Context appCtx = context.getApplicationContext();
 
-        EXECUTOR.execute(() -> {
-            HttpURLConnection conn = null;
-            try {
-                File apkFile = new File(appCtx.getCacheDir(), "private-space-update.apk");
-                if (apkFile.exists()) apkFile.delete();
-
-                URL url = new URL(apkUrl);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(30000);
-
-                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
-                    if (callback != null) callback.onProgressOrError("error");
-                    return;
-                }
-
-                try (
-                    InputStream in = new BufferedInputStream(conn.getInputStream());
-                    FileOutputStream out = new FileOutputStream(apkFile)
-                ) {
-                    byte[] buf = new byte[8192];
-                    int len;
-                    while ((len = in.read(buf)) != -1) {
-                        out.write(buf, 0, len);
-                    }
-                }
-
-                Uri uri = FileProvider.getUriForFile(
-                    appCtx,
-                    appCtx.getPackageName() + ".fileprovider",
-                    apkFile
-                );
-
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setDataAndType(uri, "application/vnd.android.package-archive");
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                appCtx.startActivity(intent);
-                if (callback != null) callback.onProgressOrError("launched");
-            } catch (Exception e) {
-                if (callback != null) callback.onProgressOrError("error");
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-        });
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            appCtx.startActivity(intent);
+            if (callback != null) callback.onProgressOrError("launched");
+        } catch (Exception e) {
+            if (callback != null) callback.onProgressOrError("error");
+        }
     }
 
     private static JSONObject fetchJson(String urlStr, int timeoutMs) {
