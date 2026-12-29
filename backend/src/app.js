@@ -5,6 +5,7 @@ const userRoutes = require("./routes/user.routes");
 const messageRoutes = require("./routes/message.routes");
 const adminRoutes = require("./routes/admin.routes");
 const appRoutes = require("./routes/app.routes");
+const aiRoutes = require("./routes/ai.routes");
 const cors = require("cors");
 const { app, allowedOrigins } = require("./socket/socket");
 
@@ -30,5 +31,6 @@ app.use("/api/user", userRoutes);
 app.use("/api/message", messageRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/app", appRoutes);
+app.use("/api/ai", aiRoutes);
 
 module.exports = app;

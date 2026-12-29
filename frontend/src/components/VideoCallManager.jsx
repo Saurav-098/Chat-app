@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import axios from "axios";
 import {
   FaDesktop,
   FaHeart,
@@ -15,11 +16,16 @@ import {
   FaVolumeUp,
 } from "react-icons/fa";
 import dp from "../assets/dp.png";
+import { serverUrl } from "../main";
 import { setCallRequest } from "../store/reducer/UserSlice";
 import {
   VIDEO_FILTERS,
   createVideoEffectsPipeline,
 } from "../utils/videoEffects";
+import {
+  GIRL_VOICE_OPTIONS,
+  createCallVoicePipeline,
+} from "../utils/girlVoiceProcessor";
 
 const ICE_CONFIG = {
   iceServers: [
@@ -65,6 +71,13 @@ const VideoCallManager = () => {
   const [gestureBadge, setGestureBadge] = useState("");
   const [isScreenSharing, setIsScreenSharing] = useState(false);
 
+  // Girl Voice state (Live mic pitch + Gemini AI Speak in call)
+  const [liveGirlVoice, setLiveGirlVoice] = useState(false);
+  const [aiSpeakState, setAiSpeakState] = useState("idle"); // "idle" | "recording" | "converting" | "speaking"
+  const [aiVoiceName, setAiVoiceName] = useState(
+    () => localStorage.getItem("ps_girl_voice_name") || "Aoede"
+  );
+
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
@@ -75,6 +88,11 @@ const VideoCallManager = () => {
   const screenStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const effectsPipelineRef = useRef(null);
+  const voicePipelineRef = useRef(null);
+  const aiRecorderRef = useRef(null);
+  const aiChunksRef = useRef([]);
+  const liveGirlVoiceRef = useRef(false);
+  const aiVoiceNameRef = useRef(aiVoiceName);
   const incomingOfferRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
   const peerIdRef = useRef(null);
@@ -98,6 +116,15 @@ const VideoCallManager = () => {
     gesturesEnabledRef.current = gesturesEnabled;
     effectsPipelineRef.current?.setGesturesEnabled(gesturesEnabled);
   }, [gesturesEnabled]);
+
+  useEffect(() => {
+    liveGirlVoiceRef.current = liveGirlVoice;
+    voicePipelineRef.current?.setLiveGirlMode(liveGirlVoice);
+  }, [liveGirlVoice]);
+
+  useEffect(() => {
+    aiVoiceNameRef.current = aiVoiceName;
+  }, [aiVoiceName]);
 
   const showNotice = useCallback((text) => {
     setStatusNotice(text);
@@ -124,6 +151,21 @@ const VideoCallManager = () => {
     if (effectsPipelineRef.current) {
       effectsPipelineRef.current.destroy();
       effectsPipelineRef.current = null;
+    }
+
+    if (aiRecorderRef.current && aiRecorderRef.current.state !== "inactive") {
+      try {
+        aiRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    aiRecorderRef.current = null;
+    aiChunksRef.current = [];
+
+    if (voicePipelineRef.current) {
+      voicePipelineRef.current.destroy();
+      voicePipelineRef.current = null;
     }
 
     if (pcRef.current) {
@@ -166,6 +208,8 @@ const VideoCallManager = () => {
     setDuration(0);
     setShowFilters(false);
     setGestureBadge("");
+    setLiveGirlVoice(false);
+    setAiSpeakState("idle");
 
     try {
       window.PrivateSpaceAudio?.resetAudioMode?.();
@@ -326,6 +370,12 @@ const VideoCallManager = () => {
       rawLocalStreamRef.current = rawStream;
       setFacingMode("user");
 
+      const voicePipeline = createCallVoicePipeline(rawStream);
+      voicePipeline.setLiveGirlMode(liveGirlVoiceRef.current);
+      voicePipelineRef.current = voicePipeline;
+      const outAudioTrack =
+        voicePipeline.outputTrack || rawStream.getAudioTracks()[0] || null;
+
       if (type === "video") {
         const pipeline = createVideoEffectsPipeline({
           sourceStream: rawStream,
@@ -334,14 +384,23 @@ const VideoCallManager = () => {
         });
         pipeline.setGesturesEnabled(gesturesEnabledRef.current);
         effectsPipelineRef.current = pipeline;
-        localStreamRef.current = pipeline.stream;
-        return pipeline.stream;
+
+        const videoTracks = pipeline.stream.getVideoTracks();
+        const combined = new MediaStream([
+          ...videoTracks,
+          ...(outAudioTrack ? [outAudioTrack] : []),
+        ]);
+        localStreamRef.current = combined;
+        return combined;
       }
 
-      localStreamRef.current = rawStream;
-      return rawStream;
+      const audioOnlyStream = new MediaStream(
+        outAudioTrack ? [outAudioTrack] : []
+      );
+      localStreamRef.current = audioOnlyStream;
+      return audioOnlyStream;
     },
-    [showGestureBadge]
+    [showGestureBadge, applyAudioOutput]
   );
 
   // Handle outgoing call triggered from MessageArea header
@@ -562,8 +621,87 @@ const VideoCallManager = () => {
   const toggleMute = () => {
     const audioTrack = rawLocalStreamRef.current?.getAudioTracks()[0];
     if (!audioTrack) return;
-    audioTrack.enabled = !audioTrack.enabled;
-    setIsMuted(!audioTrack.enabled);
+    const nextMuted = audioTrack.enabled;
+    voicePipelineRef.current?.setMuted(nextMuted);
+    audioTrack.enabled = !nextMuted;
+    setIsMuted(nextMuted);
+  };
+
+  const handleToggleGeminiSpeakInCall = async () => {
+    if (aiSpeakState === "converting" || aiSpeakState === "speaking") return;
+
+    if (aiSpeakState === "recording") {
+      if (aiRecorderRef.current && aiRecorderRef.current.state !== "inactive") {
+        aiRecorderRef.current.stop();
+      }
+      return;
+    }
+
+    const rawStream = rawLocalStreamRef.current;
+    const rawAudioTrack = rawStream?.getAudioTracks()?.[0];
+    if (!rawAudioTrack) {
+      showNotice("Microphone unavailable");
+      return;
+    }
+
+    try {
+      const micStream = new MediaStream([rawAudioTrack]);
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+        ? "audio/mp4"
+        : "";
+      const recorder = mimeType
+        ? new MediaRecorder(micStream, { mimeType })
+        : new MediaRecorder(micStream);
+
+      aiChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) aiChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        const type = recorder.mimeType || "audio/webm";
+        const ext = type.includes("mp4") ? "m4a" : "webm";
+        const blob = new Blob(aiChunksRef.current, { type });
+        aiChunksRef.current = [];
+        aiRecorderRef.current = null;
+
+        if (blob.size === 0 || callStateRef.current === "idle") {
+          setAiSpeakState("idle");
+          return;
+        }
+
+        setAiSpeakState("converting");
+        try {
+          const formData = new FormData();
+          formData.append("audio", blob, `call-speak.${ext}`);
+          formData.append("voiceName", aiVoiceNameRef.current || "Aoede");
+
+          const res = await axios.post(`${serverUrl}/api/ai/girl-voice`, formData, {
+            withCredentials: true,
+          });
+
+          if (res.data?.audioBase64 && voicePipelineRef.current) {
+            setAiSpeakState("speaking");
+            await voicePipelineRef.current.playWavBase64(res.data.audioBase64);
+          }
+        } catch (err) {
+          showNotice(
+            err?.response?.data?.message || "Gemini Girl Voice error"
+          );
+        } finally {
+          setAiSpeakState("idle");
+        }
+      };
+
+      aiRecorderRef.current = recorder;
+      recorder.start();
+      setAiSpeakState("recording");
+    } catch {
+      setAiSpeakState("idle");
+      showNotice("Could not start AI voice capture");
+    }
   };
 
   const toggleCamera = () => {
@@ -958,7 +1096,7 @@ const VideoCallManager = () => {
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-3 sm:gap-5 flex-wrap">
+            <div className="flex items-center justify-center gap-2.5 sm:gap-4 flex-wrap">
               <button
                 type="button"
                 onClick={toggleMute}
@@ -971,6 +1109,71 @@ const VideoCallManager = () => {
               >
                 {isMuted ? <FaMicrophoneSlash /> : <FaMicrophone />}
               </button>
+
+              <button
+                type="button"
+                onClick={() => setLiveGirlVoice((prev) => !prev)}
+                title={
+                  liveGirlVoice
+                    ? "Live Girl Voice ON (Real-time)"
+                    : "Switch Live Mic to Girl Voice"
+                }
+                className={`h-12 sm:h-14 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-white text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                  liveGirlVoice
+                    ? "bg-gradient-to-r from-rose-500 to-fuchsia-500 shadow-lg shadow-rose-500/30"
+                    : "bg-white/15 hover:bg-white/25 border border-white/20"
+                }`}
+              >
+                <span>👩</span>
+                <span className="hidden sm:inline">
+                  {liveGirlVoice ? "Girl Mic ON" : "Girl Mic"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleGeminiSpeakInCall}
+                disabled={
+                  callState !== "connected" ||
+                  aiSpeakState === "converting" ||
+                  aiSpeakState === "speaking"
+                }
+                title="Bol kar Gemini AI natural Girl Voice mein call par sunayein"
+                className={`h-12 sm:h-14 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-45 ${
+                  aiSpeakState === "recording"
+                    ? "bg-red-500 animate-pulse shadow-lg"
+                    : aiSpeakState === "converting" || aiSpeakState === "speaking"
+                    ? "bg-fuchsia-600 shadow-lg"
+                    : "bg-white/15 hover:bg-fuchsia-500/80 border border-white/20"
+                }`}
+              >
+                <span>✨</span>
+                <span>
+                  {aiSpeakState === "recording"
+                    ? "Send AI"
+                    : aiSpeakState === "converting"
+                    ? "AI..."
+                    : aiSpeakState === "speaking"
+                    ? "Speaking..."
+                    : "Gemini Girl"}
+                </span>
+              </button>
+
+              <select
+                value={aiVoiceName}
+                onChange={(e) => {
+                  setAiVoiceName(e.target.value);
+                  localStorage.setItem("ps_girl_voice_name", e.target.value);
+                }}
+                title="Choose Gemini Girl Voice"
+                className="h-10 px-2 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-semibold outline-none cursor-pointer"
+              >
+                {GIRL_VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id} className="text-slate-900">
+                    👩 {v.label}
+                  </option>
+                ))}
+              </select>
 
               <button
                 type="button"

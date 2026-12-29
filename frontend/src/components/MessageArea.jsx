@@ -25,6 +25,7 @@ import ImageLightbox from "./ImageLightbox";
 import axios from "axios";
 import { serverUrl } from "../main";
 import { setMessages } from "../store/reducer/MessageSlice";
+import { GIRL_VOICE_OPTIONS } from "../utils/girlVoiceProcessor";
 
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
 
@@ -83,12 +84,31 @@ const Message = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [sendingVoice, setSendingVoice] = useState(false);
+  const [girlVoiceMode, setGirlVoiceMode] = useState(
+    () => localStorage.getItem("ps_girl_voice_mode") === "true"
+  );
+  const [girlVoiceName, setGirlVoiceName] = useState(
+    () => localStorage.getItem("ps_girl_voice_name") || "Aoede"
+  );
+  const [voiceError, setVoiceError] = useState("");
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordStreamRef = useRef(null);
   const recordTimerRef = useRef(null);
   const recordStartRef = useRef(0);
   const shouldSendVoiceRef = useRef(false);
+  const girlVoiceModeRef = useRef(girlVoiceMode);
+  const girlVoiceNameRef = useRef(girlVoiceName);
+
+  useEffect(() => {
+    girlVoiceModeRef.current = girlVoiceMode;
+    localStorage.setItem("ps_girl_voice_mode", String(girlVoiceMode));
+  }, [girlVoiceMode]);
+
+  useEffect(() => {
+    girlVoiceNameRef.current = girlVoiceName;
+    localStorage.setItem("ps_girl_voice_name", girlVoiceName);
+  }, [girlVoiceName]);
 
   const image = useRef(null);
   const inputRef = useRef(null);
@@ -441,10 +461,15 @@ const Message = () => {
         if (!shouldSend || blob.size === 0 || !targetId) return;
 
         setSendingVoice(true);
+        setVoiceError("");
         try {
           const formData = new FormData();
           formData.append("audio", blob, `voice-note.${ext}`);
           formData.append("audioDuration", String(durationSec));
+          if (girlVoiceModeRef.current) {
+            formData.append("voiceMode", "girl");
+            formData.append("voiceName", girlVoiceNameRef.current || "Aoede");
+          }
           if (replyId) formData.append("replyTo", replyId);
 
           const res = await axios.post(
@@ -458,6 +483,11 @@ const Message = () => {
           setReplyingTo(null);
         } catch (err) {
           console.log("Voice note upload error:", err);
+          const errMsg =
+            err?.response?.data?.message ||
+            "Voice note send nahi ho paya, dubara try karein.";
+          setVoiceError(errMsg);
+          setTimeout(() => setVoiceError(""), 5000);
         } finally {
           setSendingVoice(false);
         }
@@ -1229,6 +1259,54 @@ const Message = () => {
             </div>
           )}
 
+          {/* Voice Error Toast */}
+          {voiceError && (
+            <div className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
+              {voiceError}
+            </div>
+          )}
+
+          {/* Gemini AI Girl Voice Bar */}
+          {!editingMsg && (isRecording || girlVoiceMode || input.length === 0) && (
+            <div className="mb-2 flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setGirlVoiceMode((prev) => !prev)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                  girlVoiceMode
+                    ? "bg-gradient-to-r from-rose-500 to-fuchsia-500 text-white border-rose-400 shadow-sm"
+                    : "bg-rose-50/70 text-slate-600 border-rose-100 hover:border-rose-300"
+                }`}
+              >
+                <span>👩</span>
+                <span>
+                  {girlVoiceMode
+                    ? "AI Girl Voice: ON"
+                    : "Girl Voice Mode (Gemini AI)"}
+                </span>
+              </button>
+
+              {girlVoiceMode && (
+                <div className="flex items-center gap-1">
+                  {GIRL_VOICE_OPTIONS.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setGirlVoiceName(v.id)}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
+                        girlVoiceName === v.id
+                          ? "bg-rose-500 text-white"
+                          : "bg-rose-50 text-rose-500 hover:bg-rose-100"
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Recording Mode Bar */}
           {isRecording ? (
             <div className="flex items-center gap-3 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-2.5">
@@ -1237,7 +1315,9 @@ const Message = () => {
                 {formatRecordTimer(recordSeconds)}
               </span>
               <span className="text-xs text-slate-500 flex-1 truncate">
-                Recording voice note...
+                {girlVoiceMode
+                  ? `Recording for Girl Voice (${girlVoiceName})...`
+                  : "Recording voice note..."}
               </span>
 
               <button
@@ -1299,7 +1379,11 @@ const Message = () => {
                   editingMsg
                     ? "Edit your message..."
                     : sendingVoice
-                    ? "Sending voice note..."
+                    ? girlVoiceMode
+                      ? "Converting to Gemini Girl Voice..."
+                      : "Sending voice note..."
+                    : girlVoiceMode
+                    ? "Tap mic & speak (sends in Girl Voice)..."
                     : "Write something..."
                 }
                 disabled={sendingVoice}
@@ -1321,10 +1405,23 @@ const Message = () => {
                   type="button"
                   onClick={handleStartRecording}
                   disabled={sendingVoice}
-                  title="Record voice note"
-                  className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl shadow-sm shadow-rose-200 transition flex items-center justify-center cursor-pointer disabled:opacity-60"
+                  title={
+                    girlVoiceMode
+                      ? "Record & convert to Gemini Girl Voice"
+                      : "Record voice note"
+                  }
+                  className={`w-11 h-11 sm:w-12 sm:h-12 shrink-0 text-white rounded-2xl shadow-sm shadow-rose-200 transition flex items-center justify-center cursor-pointer disabled:opacity-60 relative ${
+                    girlVoiceMode
+                      ? "bg-gradient-to-br from-rose-500 to-fuchsia-500 hover:opacity-95"
+                      : "bg-rose-500 hover:bg-rose-600"
+                  }`}
                 >
                   <FaMicrophone className="text-base" />
+                  {girlVoiceMode && (
+                    <span className="absolute -top-1 -right-1 text-[11px] leading-none">
+                      👩
+                    </span>
+                  )}
                 </button>
               )}
             </form>

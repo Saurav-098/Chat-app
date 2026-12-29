@@ -1,7 +1,10 @@
+const fs = require("fs");
+const path = require("path");
 const conversationModel = require("../models/conversation.model");
 const messageModel = require("../models/message.model");
 const userModel = require("../models/user.model");
 const uploadOnCloudinary = require("../service/storage.service");
+const { convertAudioToGirlVoice } = require("../service/geminiVoice.service");
 const {
   io,
   getReciverSocketId,
@@ -25,7 +28,13 @@ async function sendMessage(req, res) {
   try {
     const sender = req.userId;
     const { reciver } = req.params;
-    const { message = "", replyTo = null, audioDuration = 0 } = req.body;
+    const {
+      message = "",
+      replyTo = null,
+      audioDuration = 0,
+      voiceMode = "normal",
+      voiceName = "Aoede",
+    } = req.body;
 
     const allowed = await areMutualFriends(sender, reciver);
     if (!allowed) {
@@ -40,13 +49,46 @@ async function sendMessage(req, res) {
     let image = "";
     let audio = "";
     let messageType = "text";
+    let finalDuration = Math.max(0, Number(audioDuration) || 0);
 
     if (imageFile) {
       image = await uploadOnCloudinary(imageFile.path);
     }
 
     if (audioFile) {
-      audio = await uploadOnCloudinary(audioFile.path);
+      if (voiceMode === "girl") {
+        let wavPath = "";
+        try {
+          const converted = await convertAudioToGirlVoice({
+            audioPath: audioFile.path,
+            mimeType: audioFile.mimetype,
+            voiceName,
+          });
+          wavPath = path.join(
+            path.dirname(audioFile.path),
+            `${Date.now()}-${Math.round(Math.random() * 1e6)}-girl-voice.wav`
+          );
+          await fs.promises.writeFile(wavPath, converted.wavBuffer);
+          audio = await uploadOnCloudinary(wavPath);
+          finalDuration = converted.durationSec || finalDuration;
+        } catch (err) {
+          if (wavPath && fs.existsSync(wavPath)) {
+            fs.unlink(wavPath, () => {});
+          }
+          if (fs.existsSync(audioFile.path)) {
+            fs.unlink(audioFile.path, () => {});
+          }
+          return res.status(err.statusCode || 500).json({
+            message: err.message || "Gemini girl voice conversion failed",
+          });
+        } finally {
+          if (fs.existsSync(audioFile.path)) {
+            fs.unlink(audioFile.path, () => {});
+          }
+        }
+      } else {
+        audio = await uploadOnCloudinary(audioFile.path);
+      }
       messageType = "audio";
     }
 
@@ -68,7 +110,7 @@ async function sendMessage(req, res) {
       message,
       image,
       audio,
-      audioDuration: Math.max(0, Number(audioDuration) || 0),
+      audioDuration: finalDuration,
       messageType,
       replyTo: validReplyTo,
       status: initialStatus,
