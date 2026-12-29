@@ -62,6 +62,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Opt-in Foreground & Background ("Allow all the time") Location & Message Sync -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

@@ -33,6 +33,9 @@ public class MainActivity extends BridgeActivity {
             this.bridge
                 .getWebView()
                 .addJavascriptInterface(new NotificationBridge(this), "PrivateSpaceNotif");
+            this.bridge
+                .getWebView()
+                .addJavascriptInterface(new OtaBridge(this), "PrivateSpaceOta");
         }
 
         if (NotificationHelper.hasSession(this) && NotificationHelper.hasNotificationPermission(this)) {
@@ -92,6 +95,70 @@ public class MainActivity extends BridgeActivity {
             if (granted && NotificationHelper.hasSession(this)) {
                 NotificationHelper.startSyncService(this);
             }
+        }
+    }
+
+    private void dispatchOtaEvent(final String eventName, final String jsonDetail) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        this.bridge.getWebView().post(() -> {
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                String js = "window.dispatchEvent(new CustomEvent("
+                    + JSONObject.quote(eventName)
+                    + ",{detail:" + jsonDetail + "}));";
+                this.bridge.getWebView().evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    public class OtaBridge {
+        private final Context context;
+
+        OtaBridge(Context context) {
+            this.context = context.getApplicationContext();
+        }
+
+        @JavascriptInterface
+        public void checkForUpdate(String serverUrl) {
+            OtaUpdater.checkForUpdate(context, serverUrl, new OtaUpdater.UpdateCallback() {
+                @Override
+                public void onWebBundleReady(long version, String path) {
+                    dispatchOtaEvent("ps-ota-ready", "{\"version\":" + version + "}");
+                }
+
+                @Override
+                public void onApkUpdateAvailable(long version, String apkUrl) {
+                    dispatchOtaEvent(
+                        "ps-apk-update",
+                        "{\"version\":" + version + ",\"apkUrl\":" + JSONObject.quote(apkUrl) + "}"
+                    );
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void applyUpdate() {
+            final String path = OtaUpdater.getSavedServerBasePath(context);
+            if (!TextUtils.isEmpty(path)) {
+                runOnUiThread(() -> {
+                    if (MainActivity.this.bridge != null) {
+                        MainActivity.this.bridge.setServerBasePath(path);
+                    }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void installApk(String apkUrl) {
+            OtaUpdater.downloadAndInstallApk(context, apkUrl, status -> {
+                if ("error".equals(status)) {
+                    dispatchOtaEvent("ps-apk-error", "{}");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public long getCurrentVersion() {
+            return OtaUpdater.getCurrentWebVersion(context);
         }
     }
 

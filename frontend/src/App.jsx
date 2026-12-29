@@ -9,6 +9,7 @@ import { setonlineUsers, setSocket } from "./store/reducer/UserSlice";
 import VideoCallManager from "./components/VideoCallManager";
 import LocationConsentManager from "./components/LocationConsentManager";
 import NotificationManager from "./components/NotificationManager";
+import OtaUpdateManager from "./components/OtaUpdateManager";
 
 const App = () => {
   getCurrentUser();
@@ -42,6 +43,7 @@ const App = () => {
   return (
     <>
       <Mainroutes />
+      <OtaUpdateManager />
       {currentUserId && <VideoCallManager />}
       {currentUserId && <LocationConsentManager />}
       {currentUserId && <NotificationManager />}

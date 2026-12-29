@@ -1,5 +1,8 @@
 name: Build Android APK
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
     inputs:
@@ -51,6 +54,21 @@ jobs:
           VITE_SERVER_URL: ${{ github.event.inputs.server_url || vars.VITE_SERVER_URL || 'https://chat-app-backend-avq9.onrender.com' }}
         run: npm run build
 
+      - name: Package OTA web bundle
+        working-directory: frontend
+        env:
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          (cd dist && zip -r ../ota-bundle.zip .)
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.REPO_SLUG;
+            const manifest = JSON.parse(fs.readFileSync("dist/ota-manifest.json", "utf8"));
+            manifest.bundleUrl = `https://github.com/${repo}/releases/download/ota-latest/ota-bundle.zip`;
+            manifest.apkUrl = `https://github.com/${repo}/releases/download/ota-latest/Private-Space.apk`;
+            fs.writeFileSync("ota-manifest.json", JSON.stringify(manifest, null, 2));
+          '
+
       - name: Sync Capacitor Android project
         working-directory: frontend
         run: npx cap sync android
@@ -61,6 +79,14 @@ jobs:
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      - name: Publish OTA update release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp frontend/android/app/build/outputs/apk/debug/app-debug.apk frontend/Private-Space.apk
+          gh release view ota-latest >/dev/null 2>&1 || gh release create ota-latest --title "Private Space Live Updates" --notes "Over-the-air web bundle and latest APK for Private Space."
+          gh release upload ota-latest frontend/ota-manifest.json frontend/ota-bundle.zip frontend/Private-Space.apk --clobber
 
       - name: Upload Private Space APK
         uses: actions/upload-artifact@v4
