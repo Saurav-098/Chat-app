@@ -371,45 +371,6 @@ io.on("connection", async (socket) => {
     }
   });
 
-  // ===== 2-Player Live Metro Chase Game Signaling =====
-  socket.on("game:invite", async ({ to, ...payload }) => {
-    if (!userId || userId === "undefined" || !to) return;
-    try {
-      const userModel = require("../models/user.model");
-      const sender = await userModel
-        .findById(userId)
-        .select("_id name username image friends")
-        .lean();
-      if (!sender) return;
-      const isFriend = (sender.friends || []).some(
-        (id) => id.toString() === to.toString()
-      );
-      if (!isFriend) return;
-
-      emitToUser(to, "game:invite", {
-        from: userId,
-        fromUser: {
-          _id: sender._id,
-          name: sender.name,
-          username: sender.username,
-          image: sender.image,
-        },
-        ...payload,
-      });
-    } catch (err) {
-      console.log("game:invite error:", err.message);
-    }
-  });
-
-  ["game:accept", "game:decline", "game:avatar", "game:sync", "game:action", "game:leave"].forEach(
-    (eventName) => {
-      socket.on(eventName, ({ to, ...payload }) => {
-        if (!userId || userId === "undefined" || !to) return;
-        emitToUser(to, eventName, { from: userId, ...payload });
-      });
-    }
-  );
-
   // ===== WebRTC Video / Audio Call Signaling + Call History =====
   socket.on("call:offer", async ({ to, offer, callType }) => {
     if (!userId || userId === "undefined" || !to || !offer) return;

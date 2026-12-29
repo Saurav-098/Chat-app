@@ -46,7 +46,6 @@ const userSlice = createSlice({
     onlineUsers: null,
     searchData: null,
     callRequest: null, // { user, callType: "video" | "audio" }
-    gameRequest: null, // { user }
   },
   reducers: {
     setUserData: (state, action) => {
@@ -98,9 +97,6 @@ const userSlice = createSlice({
     setCallRequest: (state, action) => {
       state.callRequest = action.payload;
     },
-    setGameRequest: (state, action) => {
-      state.gameRequest = action.payload;
-    },
   },
 });
 
@@ -113,7 +109,6 @@ export const {
   setonlineUsers,
   setSearchData,
   setCallRequest,
-  setGameRequest,
 } = userSlice.actions;
 
 export default userSlice.reducer;
