@@ -4,11 +4,13 @@ import dp from "../assets/dp.png";
 import { useDispatch, useSelector } from "react-redux";
 import {
   setCallRequest,
+  setGameRequest,
   setOtherUsers,
   setSelectedUser,
 } from "../store/reducer/UserSlice";
 import { RiEmojiStickerLine, RiSendPlane2Fill } from "react-icons/ri";
 import {
+  FaGamepad,
   FaImages,
   FaMicrophone,
   FaPhone,
@@ -949,8 +951,19 @@ const Message = () => {
               </div>
             </div>
 
-            {/* Call & Remove Friend Actions */}
+            {/* Call, Chase Game & Remove Friend Actions */}
             <div className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch(setGameRequest({ user: selectedUser }))
+                }
+                title="Play Metro Chase (Boy vs Girl)"
+                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+              >
+                <FaGamepad className="text-base" />
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
