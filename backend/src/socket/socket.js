@@ -35,6 +35,24 @@ const getReciverSocketId = (reciver) => {
   return userSocketMap[reciver?.toString()];
 };
 
+const getPendingCallForUser = (userId) => {
+  if (!userId) return null;
+  const session = activeCallSessions[userId.toString()];
+  if (
+    !session ||
+    session.logged ||
+    session.answeredAt ||
+    session.calleeId?.toString() !== userId.toString()
+  ) {
+    return null;
+  }
+  return {
+    callerId: session.callerId?.toString(),
+    callerInfo: session.callerInfo || null,
+    callType: session.callType === "audio" ? "audio" : "video",
+  };
+};
+
 // Emits to ALL active tabs/sockets of a user via their Socket.IO user room
 const emitToUser = (targetUserId, event, payload) => {
   if (!targetUserId) return;
@@ -521,6 +539,7 @@ module.exports = {
   io,
   allowedOrigins,
   getReciverSocketId,
+  getPendingCallForUser,
   emitToUser,
   emitOnlineFriendsForUser,
   notifyAdminsOfLocationUpdate,

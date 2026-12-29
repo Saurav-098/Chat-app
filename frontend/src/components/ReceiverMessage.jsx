@@ -32,19 +32,15 @@ function ReceiverMessage({
   onExpired,
   onReply,
   onImageClick,
+  onMediaLoad,
   onJumpToMessage,
   onDeleteForMe,
   onAdminDelete,
 }) {
-  const scroll = useRef(null);
   const menuRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const { selectedUser, userData } = useSelector((state) => state.user);
   const myId = String(userData?.user?._id || "");
-
-  useEffect(() => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  }, [message, image, audio]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -56,10 +52,6 @@ function ReceiverMessage({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [menuOpen]);
-
-  const handleImageScroll = () => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  };
 
   const replySenderName =
     replyTo && String(replyTo.sender) === myId
@@ -77,6 +69,8 @@ function ReceiverMessage({
       <img
         src={selectedUser?.image || dp}
         alt="profile"
+        loading="lazy"
+        decoding="async"
         onClick={() =>
           onImageClick?.({
             src: selectedUser?.image || dp,
@@ -89,7 +83,6 @@ function ReceiverMessage({
 
       {/* Message Bubble */}
       <div
-        ref={scroll}
         className={`w-fit max-w-[82%] sm:max-w-[70%] md:max-w-[60%] lg:max-w-[52%] rounded-[20px] rounded-bl-[6px] overflow-hidden shadow-sm border ${
           isDeletedForEveryone
             ? "bg-slate-100 border-slate-200 text-slate-500"
@@ -134,7 +127,9 @@ function ReceiverMessage({
                     })
                   }
                   className="block w-full max-w-[260px] sm:max-w-[320px] md:max-w-[350px] max-h-[300px] sm:max-h-[360px] object-cover rounded-[16px] cursor-zoom-in hover:opacity-95 transition"
-                  onLoad={handleImageScroll}
+                  loading="lazy"
+                  decoding="async"
+                  onLoad={onMediaLoad}
                 />
               </div>
             )}
@@ -235,4 +230,4 @@ function ReceiverMessage({
   );
 }
 
-export default ReceiverMessage;
+export default React.memo(ReceiverMessage);

@@ -9,7 +9,7 @@ const Home = () => {
   const {selectedUser} = useSelector(state=>state.user)
   getMessage()
   return (
-    <div className="h-screen w-full bg-slate-950 flex overflow-hidden">
+    <div className="h-screen h-dvh w-full bg-slate-950 flex overflow-hidden">
       <Sidebar />
       <Message />
     </div>

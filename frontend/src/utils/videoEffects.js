@@ -486,6 +486,11 @@ export function createVideoEffectsPipeline({
 
   return {
     stream: outputStream,
+    updateSourceStream(newSourceStream) {
+      if (destroyed || !newSourceStream) return;
+      video.srcObject = newSourceStream;
+      video.play().catch(() => {});
+    },
     setFilter(filterId) {
       activeFilter =
         VIDEO_FILTERS.find((f) => f.id === filterId) || VIDEO_FILTERS[0];

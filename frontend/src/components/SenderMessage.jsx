@@ -43,20 +43,16 @@ function SenderMessage({
   onReply,
   onEdit,
   onImageClick,
+  onMediaLoad,
   onJumpToMessage,
   onDeleteForMe,
   onDeleteForEveryone,
   onAdminDelete,
 }) {
-  const scroll = useRef(null);
   const menuRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const { userData, selectedUser } = useSelector((state) => state.user);
   const myId = String(userData?.user?._id || "");
-
-  useEffect(() => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  }, [message, image, audio]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -68,10 +64,6 @@ function SenderMessage({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [menuOpen]);
-
-  const handleImageScroll = () => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  };
 
   const canEdit = !isDeletedForEveryone && !audio && Boolean(message);
   const replySenderName =
@@ -176,7 +168,6 @@ function SenderMessage({
 
       {/* Message Bubble */}
       <div
-        ref={scroll}
         className={`max-w-[82%] sm:max-w-[70%] md:max-w-[60%] lg:max-w-[52%] rounded-[20px] rounded-br-[6px] overflow-hidden shadow-sm ${
           isDeletedForEveryone
             ? "bg-rose-100/70 border border-rose-200 text-slate-500"
@@ -218,7 +209,9 @@ function SenderMessage({
                     })
                   }
                   className="block w-full max-w-[260px] sm:max-w-[320px] md:max-w-[350px] max-h-[300px] sm:max-h-[360px] object-cover rounded-[16px] cursor-zoom-in hover:opacity-95 transition"
-                  onLoad={handleImageScroll}
+                  loading="lazy"
+                  decoding="async"
+                  onLoad={onMediaLoad}
                 />
               </div>
             )}
@@ -288,6 +281,8 @@ function SenderMessage({
       <img
         src={userData?.user?.image || dp}
         alt="profile"
+        loading="lazy"
+        decoding="async"
         onClick={() =>
           onImageClick?.({
             src: userData?.user?.image || dp,
@@ -301,4 +296,4 @@ function SenderMessage({
   );
 }
 
-export default SenderMessage;
+export default React.memo(SenderMessage);

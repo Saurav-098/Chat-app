@@ -2,7 +2,12 @@ const conversationModel = require("../models/conversation.model");
 const messageModel = require("../models/message.model");
 const userModel = require("../models/user.model");
 const uploadOnCloudinary = require("../service/storage.service");
-const { io, getReciverSocketId, emitToUser } = require("../socket/socket");
+const {
+  io,
+  getReciverSocketId,
+  getPendingCallForUser,
+  emitToUser,
+} = require("../socket/socket");
 const { formatMessageForClient } = require("../utils/messageFormatter");
 const {
   REPLY_POPULATE,
@@ -11,7 +16,7 @@ const {
 } = require("../utils/vanishService");
 
 async function areMutualFriends(userAId, userBId) {
-  const userA = await userModel.findById(userAId).select("friends");
+  const userA = await userModel.findById(userAId).select("friends").lean();
   if (!userA) return false;
   return userA.friends.some((id) => id.toString() === userBId.toString());
 }
@@ -47,7 +52,7 @@ async function sendMessage(req, res) {
 
     let validReplyTo = null;
     if (replyTo && typeof replyTo === "string") {
-      const targetMsg = await messageModel.findById(replyTo).select("_id");
+      const targetMsg = await messageModel.findById(replyTo).select("_id").lean();
       if (targetMsg) validReplyTo = targetMsg._id;
     }
 
@@ -77,9 +82,12 @@ async function sendMessage(req, res) {
       validReplyTo
         ? messageModel.findById(created._id).populate(REPLY_POPULATE)
         : Promise.resolve(created),
-      conversationModel.findOne({
-        partcipants: { $all: [sender, reciver] },
-      }),
+      conversationModel
+        .findOne({
+          partcipants: { $all: [sender, reciver] },
+        })
+        .select("_id")
+        .lean(),
     ]);
 
     if (!existingConv) {
@@ -88,8 +96,10 @@ async function sendMessage(req, res) {
         messages: [created._id],
       });
     } else {
-      existingConv.messages.push(created._id);
-      await existingConv.save();
+      await conversationModel.updateOne(
+        { _id: existingConv._id },
+        { $push: { messages: created._id } }
+      );
     }
 
     return res.status(201).json(formatMessageForClient(populated, sender));
@@ -385,9 +395,93 @@ async function adminPermanentDelete(req, res) {
   }
 }
 
+async function getPendingAlerts(req, res) {
+  try {
+    const meId = req.userId;
+    const now = Date.now();
+    const rawSince = Number(req.query.since);
+    const defaultSince = now - 2 * 60 * 1000;
+    const oldestAllowed = now - 24 * 60 * 60 * 1000;
+
+    const sinceMs =
+      Number.isFinite(rawSince) && rawSince > 0
+        ? Math.max(rawSince, oldestAllowed)
+        : defaultSince;
+
+    const docs = await messageModel
+      .find({
+        reciver: meId,
+        isDeletedForEveryone: { $ne: true },
+        deletedFor: { $ne: meId },
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date(now) } }],
+        createdAt: { $gt: new Date(sinceMs) },
+      })
+      .sort({ createdAt: 1 })
+      .limit(15)
+      .populate("sender", "name username")
+      .lean();
+
+    const alerts = docs.map((m) => {
+      const senderObj = m.sender || {};
+      const senderId = senderObj._id ? String(senderObj._id) : String(m.sender);
+      const senderName =
+        senderObj.name || senderObj.username || "Private Message";
+      const isCall = m.messageType === "call";
+
+      let body = "Sent you a private message (•) • Tap to open";
+      if (isCall) {
+        body = m.message || "Call update on Private Space";
+      } else if (m.isRevealed) {
+        if (m.messageType === "audio" || m.audio) {
+          body = "Voice note";
+        } else {
+          body = m.message || (m.image ? "Photo" : "New message");
+        }
+      }
+
+      return {
+        id: String(m._id),
+        senderId,
+        title: senderName,
+        body,
+        isCall,
+        createdAt: m.createdAt ? new Date(m.createdAt).getTime() : now,
+      };
+    });
+
+    const incomingCall = getPendingCallForUser?.(meId);
+    if (incomingCall) {
+      const callerName =
+        incomingCall.callerInfo?.name ||
+        incomingCall.callerInfo?.username ||
+        "Friend";
+      const label =
+        incomingCall.callType === "audio" ? "Audio Call" : "Video Call";
+      alerts.push({
+        id: `ringing-${incomingCall.callerId}-${Math.floor(now / 15000)}`,
+        senderId: incomingCall.callerId,
+        title: `Incoming ${label}`,
+        body: `${callerName} is calling you on Private Space`,
+        isCall: true,
+        createdAt: now,
+      });
+    }
+
+    return res.status(200).json({
+      serverTime: now,
+      alerts,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: `Pending alerts error: ${error.message}`,
+    });
+  }
+}
+
 module.exports = {
   sendMessage,
   getMessages,
+  getPendingAlerts,
   revealMessage,
   editMessage,
   markMessagesAsSeen,

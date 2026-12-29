@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import { FaPhone, FaPhoneSlash, FaVideo } from "react-icons/fa6";
 import CountdownBadge from "./CountdownBadge";
 
@@ -26,12 +26,6 @@ function CallLogMessage({
   onExpired,
   onCallAgain,
 }) {
-  const scroll = useRef(null);
-
-  useEffect(() => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
-
   const callType = callInfo?.callType === "audio" ? "audio" : "video";
   const status = callInfo?.status || "missed";
   const duration = callInfo?.duration || 0;
@@ -78,7 +72,6 @@ function CallLogMessage({
 
   return (
     <div
-      ref={scroll}
       className={`flex px-2 sm:px-3 md:px-4 ${
         isSender ? "justify-end" : "justify-start"
       }`}
@@ -140,4 +133,4 @@ function CallLogMessage({
   );
 }
 
-export default CallLogMessage;
+export default React.memo(CallLogMessage);

@@ -18,9 +18,11 @@ function safeUser(user) {
   };
 }
 
+const SESSION_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
+
 function setAuthCookie(req, res, userId) {
   const token = jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-    expiresIn: "7d",
+    expiresIn: "365d",
   });
   const isHttps =
     req.secure ||
@@ -29,7 +31,7 @@ function setAuthCookie(req, res, userId) {
 
   res.cookie("token", token, {
     httpOnly: true,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_DURATION_MS,
     sameSite: isHttps ? "None" : "Lax",
     secure: isHttps,
   });
@@ -155,4 +157,5 @@ module.exports = {
   registerUser,
   loginUser,
   logoutUser,
+  setAuthCookie,
 };

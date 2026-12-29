@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { IoIosArrowRoundBack } from "react-icons/io";
 import dp from "../assets/dp.png";
 import { useDispatch, useSelector } from "react-redux";
@@ -17,7 +17,6 @@ import {
   FaVideo,
 } from "react-icons/fa6";
 import { FaPen, FaReply, FaTimes } from "react-icons/fa";
-import EmojiPicker from "emoji-picker-react";
 import SenderMessage from "./SenderMessage";
 import ReceiverMessage from "./ReceiverMessage";
 import CallLogMessage from "./CallLogMessage";
@@ -26,6 +25,8 @@ import ImageLightbox from "./ImageLightbox";
 import axios from "axios";
 import { serverUrl } from "../main";
 import { setMessages } from "../store/reducer/MessageSlice";
+
+const EmojiPicker = lazy(() => import("emoji-picker-react"));
 
 const formatMessageTime = (isoDate) => {
   if (!isoDate) return "";
@@ -91,9 +92,66 @@ const Message = () => {
 
   const image = useRef(null);
   const inputRef = useRef(null);
+  const scrollContainerRef = useRef(null);
+  const lastScrolledChatIdRef = useRef(null);
+  const prevMsgCountRef = useRef(0);
   const messagesRef = useRef(messages);
   const otherUsersRef = useRef(otherUsers);
   const selectedUserRef = useRef(selectedUser);
+
+  const scrollToBottom = useCallback((smooth = true) => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (smooth) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+
+  const handleMediaLoad = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distFromBottom < 260) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+
+  // Single smart scroll controller (avoids per-message scrollIntoView thrashing)
+  useEffect(() => {
+    const chatId = selectedUser?._id ? String(selectedUser._id) : null;
+    if (!chatId) {
+      lastScrolledChatIdRef.current = null;
+      prevMsgCountRef.current = 0;
+      return;
+    }
+
+    const count = messages?.length || 0;
+    const isNewChat = lastScrolledChatIdRef.current !== chatId;
+
+    if (isNewChat) {
+      if (count > 0) {
+        lastScrolledChatIdRef.current = chatId;
+        prevMsgCountRef.current = count;
+        requestAnimationFrame(() => scrollToBottom(false));
+      }
+      return;
+    }
+
+    if (count > prevMsgCountRef.current || isPeerTyping) {
+      const el = scrollContainerRef.current;
+      const distFromBottom = el
+        ? el.scrollHeight - el.scrollTop - el.clientHeight
+        : 0;
+      const lastMsg = count > 0 ? messages[count - 1] : null;
+      const isMine = lastMsg && String(lastMsg.sender) === myId;
+      if (isMine || distFromBottom < 240) {
+        requestAnimationFrame(() => scrollToBottom(true));
+      }
+    }
+    prevMsgCountRef.current = count;
+  }, [selectedUser?._id, messages, isPeerTyping, myId, scrollToBottom]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -223,30 +281,89 @@ const Message = () => {
       return null;
     }
 
+    const targetId = selectedUser._id;
+    const textValue = input;
+    const imageFile = backendImage;
+    const replyTarget = replyingTo;
+
+    // Optimistic instant send for text messages so typing -> sending feels instantaneous
+    if (!imageFile && textValue.length > 0) {
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const nowIso = new Date().toISOString();
+      const optimisticMsg = {
+        _id: tempId,
+        sender: myId,
+        reciver: targetId,
+        message: textValue,
+        image: "",
+        audio: "",
+        messageType: "text",
+        replyTo: replyTarget || null,
+        status: "sent",
+        isRevealed: false,
+        createdAt: nowIso,
+      };
+
+      dispatch(setMessages([...messagesRef.current, optimisticMsg]));
+      updateSidebarPreview(targetId, textValue, nowIso);
+      setInput("");
+      setReplyingTo(null);
+      setShowPicker(false);
+
+      try {
+        const formData = new FormData();
+        formData.append("message", textValue);
+        if (replyTarget?._id) {
+          formData.append("replyTo", replyTarget._id);
+        }
+
+        const result = await axios.post(
+          `${serverUrl}/api/message/send/${targetId}`,
+          formData,
+          {
+            withCredentials: true,
+          }
+        );
+
+        dispatch(
+          setMessages(
+            messagesRef.current.map((m) => (m._id === tempId ? result.data : m))
+          )
+        );
+      } catch (error) {
+        console.log(error);
+        dispatch(
+          setMessages(messagesRef.current.filter((m) => m._id !== tempId))
+        );
+        setInput((prev) => prev || textValue);
+      }
+      return;
+    }
+
     try {
       const formData = new FormData();
-      formData.append("message", input);
+      formData.append("message", textValue);
 
-      if (backendImage) {
-        formData.append("image", backendImage);
+      if (imageFile) {
+        formData.append("image", imageFile);
       }
 
-      if (replyingTo?._id) {
-        formData.append("replyTo", replyingTo._id);
+      if (replyTarget?._id) {
+        formData.append("replyTo", replyTarget._id);
       }
 
       const result = await axios.post(
-        `${serverUrl}/api/message/send/${selectedUser._id}`,
+        `${serverUrl}/api/message/send/${targetId}`,
         formData,
         {
           withCredentials: true,
         }
       );
 
-      dispatch(setMessages([...messages, result.data]));
+      dispatch(setMessages([...messagesRef.current, result.data]));
 
       const preview = result.data.message || (result.data.image ? "Photo" : "");
-      updateSidebarPreview(selectedUser._id, preview, result.data.createdAt);
+      updateSidebarPreview(targetId, preview, result.data.createdAt);
 
       setInput("");
       setReplyingTo(null);
@@ -873,7 +990,7 @@ const Message = () => {
 
           {/* Message Area */}
           <div className="relative flex flex-col flex-1 min-h-0 bg-gradient-to-br from-rose-50 via-pink-50 to-slate-50">
-            <div className="flex-1 min-h-0 overflow-y-auto">
+            <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto">
               <div className="p-3 sm:p-4 md:p-5 space-y-3 sm:space-y-4">
                 {messages?.map((mess) => {
                   const isSender = String(mess.sender) === myId;
@@ -936,6 +1053,7 @@ const Message = () => {
                       onReply={() => handleStartReply(mess)}
                       onEdit={() => handleStartEdit(mess)}
                       onImageClick={(photo) => setLightboxPhoto(photo)}
+                      onMediaLoad={handleMediaLoad}
                       onJumpToMessage={handleJumpToMessage}
                       onDeleteForMe={() => handleDeleteForMe(mess._id)}
                       onDeleteForEveryone={() =>
@@ -962,6 +1080,7 @@ const Message = () => {
                       onExpired={() => handleMessageExpired(mess._id)}
                       onReply={() => handleStartReply(mess)}
                       onImageClick={(photo) => setLightboxPhoto(photo)}
+                      onMediaLoad={handleMediaLoad}
                       onJumpToMessage={handleJumpToMessage}
                       onDeleteForMe={() => handleDeleteForMe(mess._id)}
                       onAdminDelete={() => handleAdminDelete(mess._id)}
@@ -990,12 +1109,20 @@ const Message = () => {
             {/* Emoji Picker */}
             {showPicker && (
               <div className="absolute z-50 bottom-[10px] left-2 right-2 sm:left-4 sm:right-auto w-auto sm:w-[350px] md:w-[380px] max-w-[calc(100%-16px)]">
-                <div className="w-full overflow-hidden rounded-2xl shadow-xl border border-rose-100">
-                  <EmojiPicker
-                    width="100%"
-                    height={window.innerWidth < 640 ? 300 : 330}
-                    onEmojiClick={onEmojiClick}
-                  />
+                <div className="w-full overflow-hidden rounded-2xl shadow-xl border border-rose-100 bg-white">
+                  <Suspense
+                    fallback={
+                      <div className="h-[300px] flex items-center justify-center text-xs text-rose-400">
+                        Loading emojis...
+                      </div>
+                    }
+                  >
+                    <EmojiPicker
+                      width="100%"
+                      height={window.innerWidth < 640 ? 300 : 330}
+                      onEmojiClick={onEmojiClick}
+                    />
+                  </Suspense>
                 </div>
               </div>
             )}
@@ -1028,7 +1155,7 @@ const Message = () => {
 
       {/* Input Area */}
       {selectedUser && (
-        <div className="p-3 border-t border-rose-100 bg-white/95 backdrop-blur-sm shadow-[0_-2px_12px_rgba(244,63,94,0.05)]">
+        <div className="p-3 border-t border-rose-100 bg-white shadow-[0_-2px_12px_rgba(244,63,94,0.05)]">
           {/* Reply Banner */}
           {replyingTo && (
             <div className="mb-2 flex items-center justify-between gap-2 bg-rose-50/90 border border-rose-100 border-l-4 border-l-rose-500 rounded-xl px-3 py-2">

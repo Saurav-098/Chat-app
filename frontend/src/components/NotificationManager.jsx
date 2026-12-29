@@ -3,9 +3,14 @@ import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { FaBell, FaPhone, FaTimes, FaUserPlus, FaVideo } from "react-icons/fa";
 import dp from "../assets/dp.png";
+import { AUTH_TOKEN_KEY, serverUrl } from "../main";
 import { setOtherUsers, setSelectedUser } from "../store/reducer/UserSlice";
 
 const MUTE_KEY = "ps_notifications_muted";
+
+function getNativeNotifBridge() {
+  return typeof window !== "undefined" ? window.PrivateSpaceNotif : null;
+}
 
 export function isNotificationsMuted() {
   return localStorage.getItem(MUTE_KEY) === "true";
@@ -48,8 +53,34 @@ function playNotificationTone(kind = "message") {
   }
 }
 
-function showBrowserNotification({ title, body, icon, tag, onClick }) {
+function showBrowserNotification({
+  messageId,
+  title,
+  body,
+  icon,
+  tag,
+  senderId,
+  isCall = false,
+  onClick,
+}) {
   if (isNotificationsMuted()) return;
+
+  const nativeBridge = getNativeNotifBridge();
+  if (nativeBridge?.showNotification) {
+    try {
+      nativeBridge.showNotification(
+        String(messageId || `${Date.now()}`),
+        title,
+        body,
+        String(senderId || ""),
+        Boolean(isCall)
+      );
+      return;
+    } catch {
+      // Fall back to web Notification API
+    }
+  }
+
   if (typeof Notification === "undefined" || Notification.permission !== "granted") {
     return;
   }
@@ -107,9 +138,40 @@ const NotificationManager = () => {
     myIdRef.current = myId;
   }, [myId]);
 
-  // Ask once for browser notifications if permission hasn't been decided yet
+  // Sync logged-in session to Android native background notification service
   useEffect(() => {
-    if (!myId || typeof Notification === "undefined") return;
+    const nativeBridge = getNativeNotifBridge();
+    if (!nativeBridge || !myId) return;
+
+    const token = localStorage.getItem(AUTH_TOKEN_KEY) || userData?.token || "";
+    if (token) {
+      try {
+        nativeBridge.syncSession(serverUrl, token, myId);
+        nativeBridge.setMuted(isNotificationsMuted());
+      } catch {
+        // Ignore bridge call failures safely
+      }
+    }
+  }, [myId, userData]);
+
+  // Ask once for browser or Android APK notifications if permission hasn't been decided yet
+  useEffect(() => {
+    if (!myId) return;
+    const nativeBridge = getNativeNotifBridge();
+
+    if (nativeBridge) {
+      try {
+        if (!nativeBridge.hasPermission()) {
+          const timer = setTimeout(() => setShowPermissionPrompt(true), 1200);
+          return () => clearTimeout(timer);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    if (typeof Notification === "undefined") return;
     const promptedKey = `ps_notif_prompted_${myId}`;
     if (
       Notification.permission === "default" &&
@@ -153,6 +215,35 @@ const NotificationManager = () => {
     },
     [dispatch, navigate]
   );
+
+  // Open the friend's chat directly when tapping a native Android top-bar notification
+  useEffect(() => {
+    const openBySenderId = (senderId) => {
+      if (!senderId) return;
+      const friend = (otherUsersRef.current || []).find(
+        (u) => String(u._id) === String(senderId)
+      );
+      if (friend) {
+        openFriendChat(friend);
+      }
+    };
+
+    const nativeBridge = getNativeNotifBridge();
+    if (nativeBridge?.consumePendingSender && otherUsers?.length) {
+      try {
+        const pendingId = nativeBridge.consumePendingSender();
+        if (pendingId) openBySenderId(pendingId);
+      } catch {
+        // ignore
+      }
+    }
+
+    const handleOpenChatEvent = (e) => {
+      openBySenderId(e?.detail?.senderId);
+    };
+    window.addEventListener("ps-open-chat", handleOpenChatEvent);
+    return () => window.removeEventListener("ps-open-chat", handleOpenChatEvent);
+  }, [otherUsers, openFriendChat]);
 
   useEffect(() => {
     if (!socket) return;
@@ -200,6 +291,8 @@ const NotificationManager = () => {
 
       if (document.hidden || !isChatOpen) {
         showBrowserNotification({
+          messageId: mess._id,
+          senderId,
           title: `${displayName} • Private Space`,
           body: bodyText,
           icon: avatar,
@@ -255,6 +348,9 @@ const NotificationManager = () => {
       const label = callType === "audio" ? "Audio Call" : "Video Call";
       if (document.hidden) {
         showBrowserNotification({
+          messageId: `call-${fromUser?._id || Date.now()}`,
+          senderId: fromUser?._id || "",
+          isCall: true,
           title: `Incoming ${label}`,
           body: `${name} is calling you on Private Space`,
           icon: fromUser?.image || dp,
@@ -280,6 +376,17 @@ const NotificationManager = () => {
     const promptedKey = myId ? `ps_notif_prompted_${myId}` : null;
     if (promptedKey) localStorage.setItem(promptedKey, "true");
     setShowPermissionPrompt(false);
+
+    const nativeBridge = getNativeNotifBridge();
+    if (nativeBridge?.requestPermission) {
+      try {
+        nativeBridge.requestPermission();
+        return;
+      } catch {
+        // fall through
+      }
+    }
+
     try {
       await Notification.requestPermission();
     } catch {

@@ -6,10 +6,13 @@ import {
   FaMagic,
   FaMicrophone,
   FaMicrophoneSlash,
+  FaMobileAlt,
   FaPhone,
   FaPhoneSlash,
+  FaSyncAlt,
   FaVideo,
   FaVideoSlash,
+  FaVolumeUp,
 } from "react-icons/fa";
 import dp from "../assets/dp.png";
 import { setCallRequest } from "../store/reducer/UserSlice";
@@ -49,6 +52,9 @@ const VideoCallManager = () => {
   const [peerUser, setPeerUser] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
+  const [facingMode, setFacingMode] = useState("user"); // "user" (front) | "environment" (rear)
+  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [switchingCamera, setSwitchingCamera] = useState(false);
   const [duration, setDuration] = useState(0);
   const [statusNotice, setStatusNotice] = useState("");
 
@@ -153,10 +159,19 @@ const VideoCallManager = () => {
     setPeerUser(null);
     setIsMuted(false);
     setIsCameraOff(false);
+    setFacingMode("user");
+    setIsSpeakerOn(true);
+    setSwitchingCamera(false);
     setIsScreenSharing(false);
     setDuration(0);
     setShowFilters(false);
     setGestureBadge("");
+
+    try {
+      window.PrivateSpaceAudio?.resetAudioMode?.();
+    } catch {
+      // ignore on web
+    }
   }, []);
 
   const attachStreams = useCallback(() => {
@@ -263,13 +278,53 @@ const VideoCallManager = () => {
     [socket, attachStreams, cleanupCall, showNotice]
   );
 
+  const applyAudioOutput = useCallback(async (speakerOn) => {
+    setIsSpeakerOn(speakerOn);
+
+    // Android Capacitor APK native AudioManager routing
+    try {
+      window.PrivateSpaceAudio?.setSpeakerOn?.(speakerOn);
+    } catch {
+      // ignore
+    }
+
+    // Browser Web Audio output sink routing (when multiple outputs are exposed)
+    try {
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === "audiooutput");
+        if (outputs.length > 1) {
+          const target = speakerOn
+            ? outputs.find((d) => /speaker/i.test(d.label)) || outputs[0]
+            : outputs.find((d) => /earpiece|phone|receiver|head/i.test(d.label)) ||
+              outputs[outputs.length - 1];
+
+          if (target?.deviceId) {
+            if (typeof remoteAudioRef.current?.setSinkId === "function") {
+              await remoteAudioRef.current.setSinkId(target.deviceId);
+            }
+            if (typeof remoteVideoRef.current?.setSinkId === "function") {
+              await remoteVideoRef.current.setSinkId(target.deviceId);
+            }
+          }
+        }
+      }
+    } catch {
+      // Browser may restrict setSinkId without explicit permissions
+    }
+  }, []);
+
   const prepareLocalStream = useCallback(
     async (type) => {
+      const defaultSpeaker = type === "video";
+      applyAudioOutput(defaultSpeaker);
+
       const rawStream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: type === "video",
+        video: type === "video" ? { facingMode: "user" } : false,
       });
       rawLocalStreamRef.current = rawStream;
+      setFacingMode("user");
 
       if (type === "video") {
         const pipeline = createVideoEffectsPipeline({
@@ -518,6 +573,68 @@ const VideoCallManager = () => {
     setIsCameraOff(!videoTrack.enabled);
   };
 
+  const switchCamera = async () => {
+    if (switchingCamera || callType !== "video") return;
+    const nextMode = facingMode === "user" ? "environment" : "user";
+    setSwitchingCamera(true);
+
+    try {
+      if (isScreenSharing) {
+        await stopScreenShare();
+      }
+
+      const oldVideoTracks = rawLocalStreamRef.current?.getVideoTracks() || [];
+      oldVideoTracks.forEach((t) => t.stop());
+
+      let newCamStream;
+      try {
+        newCamStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: nextMode } },
+          audio: false,
+        });
+      } catch {
+        newCamStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: nextMode } },
+          audio: false,
+        });
+      }
+
+      const newVideoTrack = newCamStream.getVideoTracks()[0];
+      if (!newVideoTrack) return;
+      newVideoTrack.enabled = !isCameraOff;
+
+      const audioTracks = rawLocalStreamRef.current?.getAudioTracks() || [];
+      const combined = new MediaStream([newVideoTrack, ...audioTracks]);
+      rawLocalStreamRef.current = combined;
+
+      if (effectsPipelineRef.current) {
+        effectsPipelineRef.current.updateSourceStream(combined);
+      } else {
+        localStreamRef.current = combined;
+        const videoSender = pcRef.current
+          ?.getSenders?.()
+          .find((s) => s.track?.kind === "video");
+        if (videoSender) {
+          await videoSender.replaceTrack(newVideoTrack);
+        }
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = combined;
+        }
+      }
+
+      setFacingMode(nextMode);
+    } catch (err) {
+      console.log("Switch camera error:", err);
+      showNotice("Could not switch camera on this device");
+    } finally {
+      setSwitchingCamera(false);
+    }
+  };
+
+  const toggleSpeaker = () => {
+    applyAudioOutput(!isSpeakerOn);
+  };
+
   const stopScreenShare = useCallback(async () => {
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -763,7 +880,9 @@ const VideoCallManager = () => {
                     className={`w-full h-full ${
                       isScreenSharing
                         ? "object-contain bg-black"
-                        : "object-cover scale-x-[-1]"
+                        : facingMode === "user"
+                        ? "object-cover scale-x-[-1]"
+                        : "object-cover"
                     } ${isCameraOff && !isScreenSharing ? "opacity-0" : "opacity-100"}`}
                   />
                   {isCameraOff && !isScreenSharing && (
@@ -853,6 +972,23 @@ const VideoCallManager = () => {
                 {isMuted ? <FaMicrophoneSlash /> : <FaMicrophone />}
               </button>
 
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                title={
+                  isSpeakerOn
+                    ? "Speaker ON (tap for Phone earpiece)"
+                    : "Phone Earpiece (tap for Speaker)"
+                }
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white text-lg transition cursor-pointer ${
+                  isSpeakerOn
+                    ? "bg-rose-500/90 hover:bg-rose-500 shadow-md shadow-rose-500/25"
+                    : "bg-white/15 hover:bg-white/25 border border-white/20"
+                }`}
+              >
+                {isSpeakerOn ? <FaVolumeUp /> : <FaMobileAlt />}
+              </button>
+
               {callType === "video" && (
                 <>
                   <button
@@ -866,6 +1002,24 @@ const VideoCallManager = () => {
                     }`}
                   >
                     {isCameraOff ? <FaVideoSlash /> : <FaVideo />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={switchCamera}
+                    disabled={switchingCamera || isCameraOff}
+                    title={
+                      facingMode === "user"
+                        ? "Switch to Rear Camera"
+                        : "Switch to Front Camera"
+                    }
+                    className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white text-base transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      facingMode === "environment"
+                        ? "bg-fuchsia-500 hover:bg-fuchsia-600 shadow-md shadow-fuchsia-500/30"
+                        : "bg-white/15 hover:bg-white/25 border border-white/20"
+                    }`}
+                  >
+                    <FaSyncAlt className={switchingCamera ? "animate-spin" : ""} />
                   </button>
 
                   <button

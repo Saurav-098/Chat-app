@@ -14,6 +14,11 @@ router.post(
   ]),
   messageController.sendMessage
 );
+router.get(
+  "/pending-alerts",
+  authMiddleware,
+  messageController.getPendingAlerts
+);
 router.get("/get/:reciver", authMiddleware, messageController.getMessages);
 router.post(
   "/reveal/:messageId",

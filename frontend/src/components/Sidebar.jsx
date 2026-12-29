@@ -63,6 +63,12 @@ const Sidebar = () => {
     localStorage.setItem("ps_notifications_muted", String(nextMuted));
     setIsMuted(nextMuted);
 
+    try {
+      window.PrivateSpaceNotif?.setMuted?.(nextMuted);
+    } catch {
+      // ignore
+    }
+
     if (
       !nextMuted &&
       typeof Notification !== "undefined" &&
@@ -276,15 +282,20 @@ const Sidebar = () => {
       await axios.get(`${serverUrl}/api/auth/logout`, {
         withCredentials: true,
       });
-
+    } catch (error) {
+      console.log(error);
+    } finally {
+      try {
+        window.PrivateSpaceNotif?.clearSession?.();
+      } catch {
+        // ignore
+      }
       localStorage.removeItem(AUTH_TOKEN_KEY);
       document.title = "Private Space";
       dispatch(setUserData(null));
       dispatch(setOtherUsers(null));
       dispatch(setSelectedUser(null));
       navigate("/login");
-    } catch (error) {
-      console.log(error);
     }
   };
 
@@ -520,6 +531,8 @@ const Sidebar = () => {
                     <img
                       src={item.image || dp}
                       alt={item.username}
+                      loading="lazy"
+                      decoding="async"
                       className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover transition-all duration-200 hover:scale-105 ${
                         isSelected
                           ? "ring-2 ring-rose-300 ring-offset-2 ring-offset-white"

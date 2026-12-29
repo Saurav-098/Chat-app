@@ -15,7 +15,7 @@ const conversationSchema = new mongoose.Schema({
     ]
 },{timestamps:true})
 
-
+conversationSchema.index({ partcipants: 1 });
 
 const conversationModel = mongoose.model("conversation",conversationSchema)
 

@@ -102,6 +102,10 @@ const messgeSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+messgeSchema.index({ sender: 1, reciver: 1, createdAt: -1 });
+messgeSchema.index({ reciver: 1, sender: 1, createdAt: -1 });
+messgeSchema.index({ reciver: 1, isRevealed: 1, expiresAt: 1 });
+
 const messageModel = mongoose.model("message", messgeSchema);
 
 module.exports = messageModel;

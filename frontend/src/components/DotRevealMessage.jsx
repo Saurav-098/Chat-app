@@ -1,15 +1,10 @@
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import { useSelector } from "react-redux";
 import dp from "../assets/dp.png";
 
 function DotRevealMessage({ time, onReveal }) {
-  const scroll = useRef(null);
   const { selectedUser } = useSelector((state) => state.user);
   const clickedRef = useRef(false);
-
-  useEffect(() => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
 
   const handleClick = () => {
     if (clickedRef.current) return;
@@ -20,13 +15,12 @@ function DotRevealMessage({ time, onReveal }) {
   };
 
   return (
-    <div
-      ref={scroll}
-      className="flex justify-start items-end gap-1.5 sm:gap-2 px-2 sm:px-3 md:px-4"
-    >
+    <div className="flex justify-start items-end gap-1.5 sm:gap-2 px-2 sm:px-3 md:px-4">
       <img
         src={selectedUser?.image || dp}
         alt="profile"
+        loading="lazy"
+        decoding="async"
         className="w-7 h-7 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full object-cover shrink-0 mb-0.5 ring-2 ring-white shadow-sm"
       />
 
@@ -55,4 +49,4 @@ function DotRevealMessage({ time, onReveal }) {
   );
 }
 
-export default DotRevealMessage;
+export default React.memo(DotRevealMessage);

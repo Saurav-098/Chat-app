@@ -8,16 +8,34 @@ async function authMiddleware(req, res, next) {
       ? authHeader.slice(7).trim()
       : null;
 
-  const token = req.cookies?.token || bearerToken;
-  if (!token) {
+  const candidates = [bearerToken, req.cookies?.token].filter(Boolean);
+  if (candidates.length === 0) {
     return res.status(401).json({
       message: "User unAuthorised please loged in",
     });
   }
 
+  let decoded = null;
+  for (const candidate of candidates) {
+    try {
+      decoded = jwt.verify(candidate, process.env.JWT_SECRET);
+      if (decoded?.id) break;
+    } catch {
+      // Try next token candidate (e.g. if cookie is stale but Bearer token is valid)
+    }
+  }
+
+  if (!decoded?.id) {
+    return res.status(401).json({
+      message: "invalid token",
+    });
+  }
+
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await userModel.findById(decoded.id).select("-password");
+    const user = await userModel
+      .findById(decoded.id)
+      .select("-password")
+      .lean();
 
     if (!user) {
       return res.status(401).json({
@@ -29,8 +47,8 @@ async function authMiddleware(req, res, next) {
     req.userId = decoded.id;
     next();
   } catch (error) {
-    return res.status(401).json({
-      message: "invalid token",
+    return res.status(500).json({
+      message: `Auth verification error: ${error.message}`,
     });
   }
 }

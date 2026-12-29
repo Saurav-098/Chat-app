@@ -6,10 +6,12 @@ import { setOtherUsers } from "../store/reducer/UserSlice";
 
 const getOtherUsers = () => {
   const dispatch = useDispatch();
-  const { userData } = useSelector((state) => state.user);
+  const currentUserId = useSelector(
+    (state) => state.user.userData?.user?._id || state.user.userData?._id
+  );
 
   useEffect(() => {
-    if (!userData) return;
+    if (!currentUserId) return;
 
     const fetchUser = async () => {
       try {
@@ -22,7 +24,7 @@ const getOtherUsers = () => {
       }
     };
     fetchUser();
-  }, [userData, dispatch]);
+  }, [currentUserId, dispatch]);
 };
 
 export default getOtherUsers;

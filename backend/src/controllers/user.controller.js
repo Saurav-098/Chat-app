@@ -1,6 +1,7 @@
 const userModel = require("../models/user.model");
 const messageModel = require("../models/message.model");
 const uploadOnCloudinary = require("../service/storage.service");
+const { setAuthCookie } = require("./auth.controller");
 const {
   ensureFriendCode,
   generateUniqueFriendCode,
@@ -24,9 +25,12 @@ async function getCurrentUser(req, res) {
     }
 
     await ensureFriendCode(user, userModel);
+    // Silently extend session so active users never have to log in repeatedly
+    const token = setAuthCookie(req, res, user._id);
 
     return res.status(200).json({
       message: "User retrieved successfully",
+      token,
       user,
     });
   } catch (error) {
@@ -95,7 +99,9 @@ async function getOtherUser(req, res) {
     const now = new Date();
     const currentUser = await userModel
       .findById(meId)
-      .populate("friends", "_id name username image");
+      .select("friends")
+      .populate("friends", "_id name username image")
+      .lean();
 
     if (!currentUser) {
       return res.status(404).json({ message: "User not found" });
@@ -124,7 +130,8 @@ async function getOtherUser(req, res) {
             .sort({ createdAt: -1 })
             .select(
               "sender reciver message image audio messageType isDeletedForEveryone isRevealed createdAt"
-            ),
+            )
+            .lean(),
           messageModel.countDocuments({
             sender: friend._id,
             reciver: meId,
